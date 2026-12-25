@@ -1,0 +1,166 @@
+# Laravel Cloudflare Tags
+
+Cache whole pages in Cloudflare and purge only the pages that show a changed record.
+
+```php
+Route::get('/posts/{post}', [PostController::class, 'show'])->middleware('cloudflare-tags');
+```
+
+The package notices which records a page loads and sends their tags to Cloudflare: `Cache-Tag: post-1,author-7`. When post 1 changes, every page that showed it is purged: the post, the lists, the home page. All other pages stay cached. You do not keep a list of addresses.
+
+Works on every Cloudflare plan, including Free.
+
+## Install
+
+You need PHP 8.3 or newer, Laravel 12 or 13, and a running queue worker.
+
+The package is not on Packagist yet, so tell Composer where it is:
+
+```sh
+composer config repositories.cloudflare-tags vcs https://github.com/bydarkpixel/laravel-cloudflare-tags
+composer require bydarkpixel/laravel-cloudflare-tags:dev-main
+php artisan migrate
+```
+
+Create an API token with only the **Cache Purge** permission for your zone and add it to `.env`:
+
+```sh
+CLOUDFLARE_TAGS_ENABLED=true
+CLOUDFLARE_ZONE_ID=your-zone-id
+CLOUDFLARE_API_TOKEN=your-token
+```
+
+## Set up
+
+### 1. Models
+
+Add the trait to every model that visitors can see on a page.
+
+```php
+use DarkPixel\CloudflareTags\Concerns\HasCacheTags;
+
+class Post extends Model
+{
+    use HasCacheTags;
+}
+```
+
+### 2. Routes
+
+A page is cached only when it sets no cookies. Laravel's `web` group always sets two, so public pages need their own route file without a session.
+
+```php
+// bootstrap/app.php
+->withRouting(
+    web: __DIR__.'/../routes/web.php',
+    then: function () {
+        Route::middleware(['cloudflare-tags', SubstituteBindings::class])
+            ->group(base_path('routes/public.php'));
+    },
+)
+```
+
+Name `cloudflare-tags` first, before your own middleware, so it sees everything they load and change.
+
+Without a session these pages have no `auth()`, `@csrf`, flash messages or `$errors`. Everyone gets the same page, so load personal parts, such as a cart, in a separate request.
+
+### 3. Lists
+
+A new post is not on any page yet, so no page has its tag. Give pages that must show new records the list tag:
+
+```php
+Route::get('/posts', [PostController::class, 'index'])->middleware('cloudflare-tags:post-list');
+```
+
+A page with a list tag is purged when any record of that kind is created, changed or deleted.
+
+### 4. Cloudflare
+
+Cloudflare does not cache HTML until you ask it to. Add a Cache Rule for your public pages:
+
+| Setting | Value |
+| --- | --- |
+| Cache eligibility | Eligible for cache |
+| Edge TTL | Use cache-control header if present, bypass cache if not |
+| Browser TTL | Respect origin |
+
+Do not choose "Ignore cache-control header" for Edge TTL. Cloudflare would then also cache the pages this package leaves out. Without "Respect origin", browsers may keep an old page for four hours, and a purge does not reach them.
+
+To check, open a page twice: the second answer has `cf-cache-status: HIT`. Cloudflare removes the `Cache-Tag` header before it answers, so look for that one on your own server.
+
+## What is not cached
+
+The package leaves a page alone when any of these is true:
+
+- the request is not GET or HEAD, has an `Authorization` header, or a user is signed in
+- the answer is not `200`, sets a cookie, or depends on a request header (`Vary`)
+- you set `private`, `no-store` or `no-cache` yourself
+- it is a streamed response
+- no record was loaded and the route has no tags
+- the tags do not fit into the header (a warning goes to the log)
+
+If a page sets its own `Cache-Control: public, max-age=60`, that lifetime stays and only the tags are added.
+
+## What it cannot see
+
+Laravel tells the package about records that Eloquent loads and saves. In these cases, help it:
+
+| Case | What to do |
+| --- | --- |
+| A query without models: `Post::where(…)->update(…)`, `DB::table(…)` | call `$post->purgeCache()` or run `php artisan cloudflare-tags:purge post-list` |
+| `attach()`, `detach()`, `sync()` | call `$post->purgeCache()` |
+| Records that come from `Cache::remember()` | add the tag to the route |
+| View counters that would purge a page on every visit | use `$post->incrementQuietly('views')` |
+
+## A CMS outside Laravel
+
+If another system changes the content, let it call a signed address:
+
+```sh
+php artisan cloudflare-tags:url post --days=365
+```
+
+Send a `POST` request there after a change. It purges the pages with the `post-list` tag. Add `&id=15` to purge the pages that show post 15 as well. The address stops working after the given number of days, so note the date.
+
+## How a purge works
+
+1. The tags of a changed record are saved to a table in the same database transaction. If the transaction is rolled back, nothing is purged.
+2. After 15 seconds one job sends all collected tags together, up to 100 per request. The Free plan allows five requests per minute.
+3. If Cloudflare does not answer, the job tries again for a day. The tags stay in the table until Cloudflare accepts them.
+
+A purge that fails never stops a record from being saved. With `QUEUE_CONNECTION=sync` there is no delay and no second try, so use a real queue in production.
+
+## Options
+
+Publish the settings with `php artisan vendor:publish --tag=cloudflare-tags-config`.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `lifetime` | `86400` | seconds Cloudflare keeps a page that does not change |
+| `purge_delay` | `15` | seconds to collect changes before a purge |
+| `queue` | default queue | the queue for purges |
+| `max_header_bytes` | `3000` | a page with longer tags is not cached; nginx often allows 4 KB for all headers |
+| `purge_path` | `cloudflare-tags/purge` | the address for a CMS, `null` switches it off |
+
+A model can have its own tag name:
+
+```php
+public static function cacheTagType(): string
+{
+    return 'article';
+}
+```
+
+## Development
+
+```sh
+composer install
+composer check    # code style, static analysis and tests
+composer format   # fix the code style
+```
+
+The tests never call Cloudflare.
+
+## License
+
+MIT
