@@ -194,6 +194,10 @@ composer format   # fix the code style
 
 The tests never call Cloudflare.
 
+## Help
+
+Questions and bugs: [open an issue](https://github.com/bydarkpixel/laravel-cloudflare-tags/issues). If you want somebody to set this up for you, write to [DarkPixel](https://dark-pixel.com).
+
 ## License
 
 MIT
