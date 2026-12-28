@@ -100,6 +100,17 @@ Cloudflare does not cache HTML until you ask it to. Add a Cache Rule for your pu
 
 Do not choose "Ignore cache-control header" for Edge TTL. Cloudflare would then also cache the pages this package leaves out. Without "Respect origin", browsers may keep an old page for four hours, and a purge does not reach them.
 
+If your site is behind Cloudflare and uses `trustProxies(at: '*')`, trust only the headers that Cloudflare sets. Otherwise a visitor can send `X-Forwarded-Port` or `X-Forwarded-Prefix`, and the links on the cached page change for everyone:
+
+```php
+// bootstrap/app.php
+use Illuminate\Http\Request;
+
+->withMiddleware(function (Middleware $middleware) {
+    $middleware->trustProxies(at: '*', headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO);
+})
+```
+
 To check, open a page twice: the second answer has `cf-cache-status: HIT`. Cloudflare removes the `Cache-Tag` header before it answers, so look for that one on your own server.
 
 ## What is not cached
@@ -126,6 +137,8 @@ Laravel tells the package about records that Eloquent loads and saves. In these 
 | Records that come from `Cache::remember()` | add the tag to the route |
 | Numbers and values without records: `Post::count()`, `Post::pluck('title')` | add the tag `post-list` to the route |
 | Records loaded before the middleware runs, for example in a service provider | add the tag to the route |
+| A new child record, for example a comment on the page of its post | call `$comment->post->purgeCache()` in the `created` event of the child, or add `comment-list` to the route |
+| A parent that changes through `$touches` | call `$comment->post->purgeCache()` in the `saved` event of the child |
 | View counters that would purge a page on every visit | use `$post->incrementQuietly('views')` |
 
 ## A CMS outside Laravel
