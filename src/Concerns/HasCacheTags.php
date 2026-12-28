@@ -69,9 +69,26 @@ trait HasCacheTags
         return CacheTag::forRecord(static::cacheTagType(), $this->getKey());
     }
 
+    /**
+     * Pages from before a changed key, for example a new slug, still have the old tag.
+     *
+     * @return array<int, string>
+     */
+    protected function previousCacheTag(): array
+    {
+        $previousKey = $this->getOriginal($this->getKeyName());
+
+        if (! $this->exists || $previousKey === null) {
+            return [];
+        }
+
+        return [CacheTag::forRecord(static::cacheTagType(), $previousKey)];
+    }
+
     public function purgeCache(): void
     {
-        $purge = fn () => app(PendingPurges::class)->add($this->cacheTag(), static::listCacheTag());
+        $tags = array_unique([$this->cacheTag(), ...$this->previousCacheTag(), static::listCacheTag()]);
+        $purge = fn () => app(PendingPurges::class)->add(...$tags);
 
         if ($this->getConnection() === DB::connection()) {
             $purge();
