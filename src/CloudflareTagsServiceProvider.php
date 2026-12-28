@@ -4,6 +4,7 @@ namespace DarkPixel\CloudflareTags;
 
 use DarkPixel\CloudflareTags\Console\CreatePurgeUrlCommand;
 use DarkPixel\CloudflareTags\Console\PurgeTagsCommand;
+use DarkPixel\CloudflareTags\Console\RetryPurgesCommand;
 use DarkPixel\CloudflareTags\Http\AddCacheTags;
 use Illuminate\Contracts\Http\Kernel as KernelContract;
 use Illuminate\Foundation\Http\Events\RequestHandled;
@@ -54,6 +55,7 @@ class CloudflareTagsServiceProvider extends ServiceProvider
         $this->commands([
             CreatePurgeUrlCommand::class,
             PurgeTagsCommand::class,
+            RetryPurgesCommand::class,
         ]);
     }
 }

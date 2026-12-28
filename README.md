@@ -79,7 +79,16 @@ Route::get('/posts', [PostController::class, 'index'])->middleware('cloudflare-t
 
 A page with a list tag is purged when any record of that kind is created, changed or deleted.
 
-### 4. Cloudflare
+### 4. Scheduler
+
+If the queue is down at the moment of a change, its tags stay in the table until the next change. This command sends them:
+
+```php
+// routes/console.php
+Schedule::command('cloudflare-tags:retry')->everyTenMinutes();
+```
+
+### 5. Cloudflare
 
 Cloudflare does not cache HTML until you ask it to. Add a Cache Rule for your public pages:
 
@@ -132,8 +141,8 @@ Send a `POST` request there after a change. It purges the pages with the `post-l
 ## How a purge works
 
 1. The tags of a changed record are saved to a table in the same database transaction. If the transaction is rolled back, nothing is purged.
-2. After 15 seconds one job sends all collected tags together, up to 100 per request. The Free plan allows five requests per minute.
-3. If Cloudflare does not answer, the job tries again for a day. The tags stay in the table until Cloudflare accepts them.
+2. After 15 seconds one job sends the collected tags together, up to 100 per request. A change that comes while the job waits goes into the next one, so its purge can take up to 30 seconds. The Free plan allows five requests per minute.
+3. If Cloudflare does not answer, the job tries again for a day. The tags stay in the table until Cloudflare accepts them, and later changes or `cloudflare-tags:retry` send them again.
 
 When Cloudflare or the queue fails, the record is still saved. Only the table has to exist, so migrate before you switch the package on. With `QUEUE_CONNECTION=sync` there is no delay and no second try, so use a real queue in production.
 
@@ -146,7 +155,7 @@ Publish the settings with `php artisan vendor:publish --tag=cloudflare-tags-conf
 | Option | Default | What it does |
 | --- | --- | --- |
 | `lifetime` | `86400` | seconds Cloudflare keeps a page that does not change |
-| `purge_delay` | `15` | seconds to collect changes before a purge |
+| `purge_delay` | `15` | seconds that every change waits at least before its purge |
 | `queue` | default queue | the queue for purges |
 | `max_header_bytes` | `3000` | a page with longer tags is not cached; nginx often allows 4 KB for all headers |
 | `purge_path` | `cloudflare-tags/purge` | the address for a CMS, `null` switches it off |

@@ -25,8 +25,20 @@ class PendingPurges
         ));
 
         // The change is already saved, so a queue that fails must not break it.
-        DB::afterCommit(fn () => rescue(function () {
-            SendPendingPurges::dispatch();
-        }));
+        DB::afterCommit(fn () => rescue(fn () => SendPendingPurges::dispatchOnce()));
+    }
+
+    /**
+     * Tags can be left behind, for example when the queue did not answer after a change.
+     */
+    public function retry(): bool
+    {
+        if (! config('cloudflare-tags.enabled') || DB::table(self::Table)->doesntExist()) {
+            return false;
+        }
+
+        SendPendingPurges::dispatchOnce();
+
+        return true;
     }
 }
