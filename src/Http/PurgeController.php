@@ -14,6 +14,9 @@ class PurgeController
 {
     public function __invoke(Request $request, PendingPurges $pendingPurges): Response
     {
+        // The CMS has to know that nothing is purged, so it can report it or try again.
+        abort_unless(config('cloudflare-tags.enabled'), 503, 'Cloudflare Tags is switched off.');
+
         $type = $request->query('type');
         $id = $request->query('id');
 

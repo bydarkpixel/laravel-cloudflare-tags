@@ -8,6 +8,7 @@ use DarkPixel\CloudflareTags\PendingPurges;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use ReflectionClass;
 
 /**
  * Tags every page that loads this model and purges those pages when it changes.
@@ -26,9 +27,27 @@ trait HasCacheTags
         static::deleted(fn (self $record) => $record->purgeCache());
     }
 
+    /**
+     * A model that extends another one and keeps its table shows the same records,
+     * so both share the name of the parent.
+     */
     public static function cacheTagType(): string
     {
+        $parent = get_parent_class(static::class);
+
+        if ($parent && static::hasSameRecordsAs($parent)) {
+            return $parent::cacheTagType();
+        }
+
         return Str::kebab(class_basename(static::class));
+    }
+
+    protected static function hasSameRecordsAs(string $parent): bool
+    {
+        return is_subclass_of($parent, Model::class)
+            && method_exists($parent, 'cacheTagType')
+            && ! (new ReflectionClass($parent))->isAbstract()
+            && $parent::query()->getModel()->getTable() === static::query()->getModel()->getTable();
     }
 
     /**

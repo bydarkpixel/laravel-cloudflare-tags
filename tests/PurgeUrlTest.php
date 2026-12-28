@@ -33,6 +33,13 @@ test('the address works on another host, as behind a proxy', function () {
     $this->post(str_replace('http://localhost', 'https://example.com', purgeUrl()))->assertNoContent();
 });
 
+test('the CMS is told when the package is off', function () {
+    $url = purgeUrl();
+    config(['cloudflare-tags.enabled' => false]);
+
+    $this->post($url)->assertServiceUnavailable();
+});
+
 test('a changed, unsigned or expired address is refused', function () {
     $url = purgeUrl(days: 1);
 

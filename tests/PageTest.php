@@ -1,8 +1,11 @@
 <?php
 
 use DarkPixel\CloudflareTags\PageTags;
+use DarkPixel\CloudflareTags\Tests\Fixtures\ArchivedPost;
+use DarkPixel\CloudflareTags\Tests\Fixtures\FeaturedPost;
 use DarkPixel\CloudflareTags\Tests\Fixtures\Post;
 use Illuminate\Auth\GenericUser;
+use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
@@ -106,6 +109,56 @@ test('a page for a signed in user is not cached, however they signed in', functi
     Route::middleware(['cloudflare-tags', 'auth:header'])->get('account', fn () => showPosts());
 
     $this->get('account')->assertOk()->assertHeaderMissing('Cache-Tag');
+});
+
+test('a page for a user of a second guard is not cached', function () {
+    config(['auth.guards.admin' => ['driver' => 'session', 'provider' => 'users']]);
+    addPage(function () {
+        Auth::guard('admin')->setUser(new GenericUser(['id' => 1]));
+
+        return showPosts();
+    });
+
+    $response = $this->get('page')->assertOk()->assertHeaderMissing('Cache-Tag');
+
+    expect($response->headers->get('Cache-Control'))->toContain('private');
+});
+
+test('a guard that cannot be created does not break the page', function () {
+    config(['auth.guards.old' => ['driver' => 'removed']]);
+    addPage(fn () => Auth::hasUser() ? 'User' : showPosts());
+
+    $this->get('page')->assertOk()->assertHeader('Cache-Tag', 'post-1,post-2');
+});
+
+test('global middleware can still make a page personal', function (string $header, string $value) {
+    app()->instance('global-middleware', new class($header, $value)
+    {
+        public function __construct(protected string $header, protected string $value) {}
+
+        public function handle(Request $request, Closure $next): mixed
+        {
+            $response = $next($request);
+            $response->headers->set($this->header, $this->value);
+
+            return $response;
+        }
+    });
+    app(Kernel::class)->pushMiddleware('global-middleware');
+
+    $response = $this->get('posts/1')->assertOk()->assertHeaderMissing('Cache-Tag');
+
+    expect($response->headers->get('Cache-Control'))->toContain('private')->not->toContain('s-maxage');
+})->with([
+    'cookie' => ['Set-Cookie', 'visitor=1'],
+    'different versions' => ['Vary', 'Origin'],
+    'private' => ['Cache-Control', 'private, max-age=60'],
+]);
+
+test('a model that extends another one shares its tags when it has the same table', function () {
+    expect(FeaturedPost::first()?->cacheTag())->toBe('post-1')
+        ->and(FeaturedPost::listCacheTag())->toBe('post-list')
+        ->and(ArchivedPost::listCacheTag())->toBe('archived-post-list');
 });
 
 test('a page keeps the lifetime it has chosen', function () {

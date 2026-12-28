@@ -6,8 +6,10 @@ use DarkPixel\CloudflareTags\Console\CreatePurgeUrlCommand;
 use DarkPixel\CloudflareTags\Console\PurgeTagsCommand;
 use DarkPixel\CloudflareTags\Http\AddCacheTags;
 use Illuminate\Contracts\Http\Kernel as KernelContract;
+use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Routing\Router;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 
 class CloudflareTagsServiceProvider extends ServiceProvider
@@ -29,6 +31,8 @@ class CloudflareTagsServiceProvider extends ServiceProvider
             KernelContract::class,
             fn (Kernel $kernel) => $kernel->prependToMiddlewarePriority(AddCacheTags::class),
         );
+
+        Event::listen(RequestHandled::class, [AddCacheTags::class, 'checkFinishedPage']);
 
         if (config('cloudflare-tags.purge_path')) {
             $this->loadRoutesFrom(__DIR__.'/../routes/purge.php');

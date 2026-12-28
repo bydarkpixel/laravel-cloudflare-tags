@@ -18,9 +18,11 @@ The package is not on Packagist yet, so tell Composer where it is:
 
 ```sh
 composer config repositories.cloudflare-tags vcs https://github.com/bydarkpixel/laravel-cloudflare-tags
-composer require bydarkpixel/laravel-cloudflare-tags:dev-main
+composer require bydarkpixel/laravel-cloudflare-tags:^0.1
 php artisan migrate
 ```
+
+Composer writes the exact commit into `composer.lock`. Commit that file, and read the [release notes](https://github.com/bydarkpixel/laravel-cloudflare-tags/releases) before you update.
 
 Create an API token with only the **Cache Purge** permission for your zone and add it to `.env`:
 
@@ -51,6 +53,9 @@ A page is cached only when it sets no cookies. Laravel's `web` group always sets
 
 ```php
 // bootstrap/app.php
+use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Support\Facades\Route;
+
 ->withRouting(
     web: __DIR__.'/../routes/web.php',
     then: function () {
@@ -92,7 +97,7 @@ To check, open a page twice: the second answer has `cf-cache-status: HIT`. Cloud
 
 The package leaves a page alone when any of these is true:
 
-- the request is not GET or HEAD, has an `Authorization` header, or a user is signed in
+- the request is not GET or HEAD, has an `Authorization` header, or a user is signed in through any guard
 - the answer is not `200`, sets a cookie, or depends on a request header (`Vary`)
 - you set `private`, `no-store` or `no-cache` yourself
 - it is a streamed response
@@ -110,6 +115,8 @@ Laravel tells the package about records that Eloquent loads and saves. In these 
 | A query without models: `Post::where(…)->update(…)`, `DB::table(…)` | call `$post->purgeCache()` or run `php artisan cloudflare-tags:purge post-list` |
 | `attach()`, `detach()`, `sync()` | call `$post->purgeCache()` |
 | Records that come from `Cache::remember()` | add the tag to the route |
+| Numbers and values without records: `Post::count()`, `Post::pluck('title')` | add the tag `post-list` to the route |
+| Records loaded before the middleware runs, for example in a service provider | add the tag to the route |
 | View counters that would purge a page on every visit | use `$post->incrementQuietly('views')` |
 
 ## A CMS outside Laravel
@@ -120,7 +127,7 @@ If another system changes the content, let it call a signed address:
 php artisan cloudflare-tags:url post --days=365
 ```
 
-Send a `POST` request there after a change. It purges the pages with the `post-list` tag. Add `&id=15` to purge the pages that show post 15 as well. The address stops working after the given number of days, so note the date.
+Send a `POST` request there after a change. It purges the pages with the `post-list` tag. Add `&id=15` to purge the pages that show post 15 as well. The answer is `204`, or `503` when the package is off. The address stops working after the given number of days, so note the date.
 
 ## How a purge works
 
@@ -128,7 +135,9 @@ Send a `POST` request there after a change. It purges the pages with the `post-l
 2. After 15 seconds one job sends all collected tags together, up to 100 per request. The Free plan allows five requests per minute.
 3. If Cloudflare does not answer, the job tries again for a day. The tags stay in the table until Cloudflare accepts them.
 
-A purge that fails never stops a record from being saved. With `QUEUE_CONNECTION=sync` there is no delay and no second try, so use a real queue in production.
+When Cloudflare or the queue fails, the record is still saved. Only the table has to exist, so migrate before you switch the package on. With `QUEUE_CONNECTION=sync` there is no delay and no second try, so use a real queue in production.
+
+A page that was started before a change and finished after the purge brings the old text back until the next change or the end of its `lifetime`. If some of your pages need longer than 15 seconds to build, raise `purge_delay`.
 
 ## Options
 
@@ -150,6 +159,8 @@ public static function cacheTagType(): string
     return 'article';
 }
 ```
+
+A model that extends another model and keeps its table uses the name of the parent: `FeaturedPost extends Post` gets the tags `post-1` and `post-list`.
 
 ## Development
 

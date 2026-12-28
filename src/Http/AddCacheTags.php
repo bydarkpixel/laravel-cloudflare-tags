@@ -4,6 +4,7 @@ namespace DarkPixel\CloudflareTags\Http;
 
 use Closure;
 use DarkPixel\CloudflareTags\PageTags;
+use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -34,13 +35,33 @@ class AddCacheTags
         return $response;
     }
 
+    /**
+     * Global middleware runs after this one and can still make the page personal,
+     * for example with a cookie. So the finished page is checked once more.
+     */
+    public function checkFinishedPage(RequestHandled $event): void
+    {
+        $response = $event->response;
+
+        if (! config('cloudflare-tags.enabled') || ! $response->headers->has('Cache-Tag')) {
+            return;
+        }
+
+        if ($this->isSameForEveryone($event->request, $response)) {
+            return;
+        }
+
+        $response->headers->remove('Cache-Tag');
+        $response->headers->set('Cache-Control', 'no-cache, private');
+    }
+
     protected function isSameForEveryone(Request $request, Response $response): bool
     {
         if (! $request->isMethodCacheable() || $response->getStatusCode() !== Response::HTTP_OK) {
             return false;
         }
 
-        if ($request->headers->has('Authorization') || Auth::hasUser()) {
+        if ($request->headers->has('Authorization') || $this->isSignedIn()) {
             return false;
         }
 
@@ -59,6 +80,25 @@ class AddCacheTags
         }
 
         return $this->allowsSharedCache($response);
+    }
+
+    /**
+     * A site can have several guards, for example for customers and for admins.
+     */
+    protected function isSignedIn(): bool
+    {
+        if (! Auth::hasResolvedGuards()) {
+            return false;
+        }
+
+        foreach (array_keys(config('auth.guards')) as $guard) {
+            // A guard that cannot be created has not signed anybody in.
+            if (rescue(fn () => Auth::guard((string) $guard)->hasUser(), false, report: false)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     protected function allowsSharedCache(Response $response): bool
