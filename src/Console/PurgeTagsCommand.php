@@ -19,7 +19,16 @@ class PurgeTagsCommand extends Command
             return self::FAILURE;
         }
 
-        $pendingPurges->add(...(array) $this->argument('tags'));
+        // A tag cannot have a comma, so "post-1,post-2" means two tags.
+        $tags = array_filter(array_map(trim(...), explode(',', implode(',', (array) $this->argument('tags')))), filled(...));
+
+        if ($tags === []) {
+            $this->error('Nothing was purged: name at least one tag.');
+
+            return self::FAILURE;
+        }
+
+        $pendingPurges->add(...array_values($tags));
 
         $this->info('The purge is in the queue.');
 

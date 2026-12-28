@@ -74,3 +74,10 @@ test('tags can be purged from the command line', function () {
     config(['cloudflare-tags.enabled' => false]);
     $this->artisan('cloudflare-tags:purge', ['tags' => ['menu']])->assertFailed();
 });
+
+test('tags on the command line can be separated by commas', function () {
+    $this->artisan('cloudflare-tags:purge', ['tags' => ['post-1,post-2', ' menu,']])->assertSuccessful();
+    expect(requestedTags())->toBe(['post-1', 'post-2', 'menu']);
+
+    $this->artisan('cloudflare-tags:purge', ['tags' => [',']])->assertFailed();
+});
