@@ -14,11 +14,8 @@ Works on every Cloudflare plan, including Free.
 
 You need PHP 8.3 or newer, Laravel 12 or 13, and a running queue worker.
 
-The package is not on Packagist yet, so tell Composer where it is:
-
 ```sh
-composer config repositories.cloudflare-tags vcs https://github.com/bydarkpixel/laravel-cloudflare-tags
-composer require bydarkpixel/laravel-cloudflare-tags:^0.1
+composer require bydarkpixel/laravel-cloudflare-tags
 php artisan migrate
 ```
 
